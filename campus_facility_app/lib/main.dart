@@ -1,3 +1,7 @@
+import 'data/api_client.dart';
+import 'data/api_report_repository.dart';
+import 'data/flutter_repository_bridge.dart';
+import 'screens.dart';
 import 'package:flutter/material.dart';
 
 void main() {
@@ -21,13 +25,13 @@ class CampusFacilityApp extends StatelessWidget {
           surface: Colors.white,
         ),
       ),
-      home: const AdminDashboardScreen(),
+      home: const SessionGate(),
     );
   }
 }
 
 // ==========================================
-// DATA MODELS & CONTRACTS (Firebase Ready)
+// Dashboard presentation models
 // ==========================================
 
 enum ReportStatus {
@@ -129,96 +133,26 @@ abstract class ReportRepository {
   Future<void> updateStatus(String reportId, ReportStatus newStatus);
 }
 
-class MockReportRepository implements ReportRepository {
-  @override
-  Future<FacilityDashboardStats> fetchStats() async {
-    await Future.delayed(const Duration(milliseconds: 200));
-    return FacilityDashboardStats(
-      total: 42,
-      pending: 12,
-      inProgress: 15,
-      completed: 10,
-      rejected: 5,
-      resolutionRate: 78.4,
-    );
-  }
-
-  @override
-  Future<List<FacilityReport>> fetchRecentReports() async {
-    await Future.delayed(const Duration(milliseconds: 200));
-    return [
-      FacilityReport(
-        id: '1',
-        code: 'SAR-2041',
-        title: 'Kursi Kuliah Ergonomis Patah Dudukan',
-        location: 'Gedung Rektorat Lt. 2, R. 203',
-        category: 'Mebel & Interior',
-        timeAgo: '12 mnt lalu',
-        status: ReportStatus.pending,
-        imageUrl: 'https://images.unsplash.com/photo-1503602642458-232111445657?auto=format&fit=crop&w=300&q=80',
-        reporterName: 'Dimas Pratama • Mahasiswa',
-        description: 'Baut engsel penyangga sebelah kanan patah, dudukan miring dan sangat rawan roboh.',
-      ),
-      FacilityReport(
-        id: '2',
-        code: 'SAR-2038',
-        title: 'AC Central Bocor Air Menetes Deras',
-        location: 'Lab Komputasi Gedung B, Lt. 3',
-        category: 'Elektrikal & HVAC',
-        timeAgo: '45 mnt lalu',
-        status: ReportStatus.inProgress,
-        imageUrl: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=300&q=80',
-        reporterName: 'Siti Sarah • Lab Assistant',
-        description: 'Rembean air mengenai meja kabel switch jaringan. Teknisi sedang dalam perjalanan.',
-      ),
-      FacilityReport(
-        id: '3',
-        code: 'SAR-2029',
-        title: 'Proyektor Ruang Seminar Mati Total',
-        location: 'Auditorium Barat Lt. 1',
-        category: 'Multimedia',
-        timeAgo: '2 jam lalu',
-        status: ReportStatus.completed,
-        imageUrl: 'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=300&q=80',
-        reporterName: 'Budi Santoso • Dosen FT',
-        description: 'Power supply modul HDMI internal diganti baru oleh tim Sarpras. Siap pakai kembali.',
-      ),
-      FacilityReport(
-        id: '4',
-        code: 'SAR-2015',
-        title: 'Kran Wastafel Toilet Pria Rusak',
-        location: 'Gedung C, Sayap Timur Lt. 1',
-        category: 'Plumbing',
-        timeAgo: '4 jam lalu',
-        status: ReportStatus.rejected,
-        imageUrl: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=300&q=80',
-        reporterName: 'Staff Kebersihan',
-        description: 'Duplikasi tiket laporan dengan ID SAR-2010 yang telah terjadwal perbaikannya.',
-      ),
-    ];
-  }
-
-  @override
-  Future<void> updateStatus(String reportId, ReportStatus newStatus) async {
-    await Future.delayed(const Duration(milliseconds: 150));
-  }
-}
-
 // ==========================================
 // VIBRANT COLORFUL MODERN MOBILE UI
 // ==========================================
 
 class AdminDashboardScreen extends StatefulWidget {
-  const AdminDashboardScreen({super.key});
+  const AdminDashboardScreen({super.key, required this.api, required this.user, required this.onLogout});
+  final ApiClient api;
+  final Map<String, dynamic> user;
+  final Future<void> Function() onLogout;
 
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  int _currentNavIndex = 0;
+  final int _currentNavIndex = 0;
   ReportStatus? _selectedStatusFilter;
-  final ReportRepository _repository = MockReportRepository();
+  late final ReportRepository _repository;
+  String? _error;
+  bool get _admin => widget.user['role'] == 'admin';
 
   FacilityDashboardStats? _stats;
   List<FacilityReport> _reports = [];
@@ -227,20 +161,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _repository = RestReportRepository(ApiReportRepository(widget.api));
     _loadData();
   }
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    final stats = await _repository.fetchStats();
-    final reports = await _repository.fetchRecentReports();
-    if (mounted) {
-      setState(() {
-        _stats = stats;
-        _reports = reports;
-        _isLoading = false;
-      });
-    }
+    try {
+      final stats = await _repository.fetchStats();
+      final reports = await _repository.fetchRecentReports();
+      if (mounted) setState(() { _stats = stats; _reports = reports; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() { _error = friendlyError(e); _reports = []; });
+    } finally { if (mounted) setState(() => _isLoading = false); }
   }
 
   List<FacilityReport> get _filteredReports {
@@ -269,7 +202,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       backgroundColor: const Color(0xFFF1F5F9), // Soft slate backdrop
       body: SafeArea(
         bottom: false,
-        child: _isLoading
+        child: _error != null ? ErrorPanel(message: _error!, retry: _loadData) : _isLoading
             ? const Center(
                 child: CircularProgressIndicator(
                   strokeWidth: 3,
@@ -411,6 +344,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
       ),
+      floatingActionButton: !_admin ? FloatingActionButton.extended(
+        onPressed: () async { await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CreateReportScreen(api: widget.api))); await _loadData(); },
+        label: const Text('Buat Laporan'), icon: const Icon(Icons.add)) : null,
       bottomNavigationBar: _buildPremiumBottomNav(),
     );
   }
@@ -468,8 +404,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         color: const Color(0xFF0F766E),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Text(
-                        'ADMIN',
+                      child: Text(
+                        _admin ? 'ADMIN' : 'MHS',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
@@ -510,33 +446,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           child: IconButton(
             padding: EdgeInsets.zero,
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Notifikasi telah diperbarui'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
+            onPressed: _loadData,
+            tooltip: 'Muat ulang laporan',
             icon: Stack(
               children: [
                 const Icon(
-                  Icons.notifications_none_rounded,
+                  Icons.refresh_rounded,
                   color: Color(0xFF1E293B),
                   size: 22,
                 ),
-                Positioned(
-                  right: 1,
-                  top: 1,
-                  child: Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFEF4444),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
+
               ],
             ),
           ),
@@ -674,7 +593,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                'laporan aktif',
+                                'laporan',
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
@@ -762,25 +681,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           child: Row(
                             children: [
                               Expanded(
-                                flex: _stats?.completed ?? 1,
+                                flex: (_stats?.completed ?? 0) > 0 ? _stats!.completed : 1,
                                 child: Container(
                                   color: const Color(0xFF10B981), // Green Selesai
                                 ),
                               ),
                               Expanded(
-                                flex: _stats?.inProgress ?? 1,
+                                flex: (_stats?.inProgress ?? 0) > 0 ? _stats!.inProgress : 1,
                                 child: Container(
                                   color: const Color(0xFF38BDF8), // Blue Diproses
                                 ),
                               ),
                               Expanded(
-                                flex: _stats?.pending ?? 1,
+                                flex: (_stats?.pending ?? 0) > 0 ? _stats!.pending : 1,
                                 child: Container(
                                   color: const Color(0xFFFBBF24), // Amber Menunggu
                                 ),
                               ),
                               Expanded(
-                                flex: _stats?.rejected ?? 1,
+                                flex: (_stats?.rejected ?? 0) > 0 ? _stats!.rejected : 1,
                                 child: Container(
                                   color: const Color(0xFFF87171), // Red Ditolak
                                 ),
@@ -924,13 +843,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: () {
-          setState(() {
-            if (_selectedStatusFilter == status) {
-              _selectedStatusFilter = null;
-            } else {
-              _selectedStatusFilter = status;
-            }
-          });
+          Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReportListScreen(api: widget.api, admin: _admin, initialStatus: ApiReportStatus.values.byName(status.name)))).then((_) => _loadData());
         },
         borderRadius: BorderRadius.circular(22),
         child: AnimatedContainer(
@@ -1102,14 +1015,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               width: 68,
                               height: 68,
                               color: const Color(0xFFF1F5F9),
-                              child: Image.network(
-                                report.imageUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) => const Icon(
-                                  Icons.image_outlined,
-                                  color: Color(0xFF94A3B8),
-                                  size: 26,
-                                ),
+                              child: ProtectedPhoto(api: widget.api, path: report.imageUrl,
+
                               ),
                             ),
                           ),
@@ -1268,139 +1175,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  void _showDetailSheet(FacilityReport report) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-          ),
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCCFBF1),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      report.code,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F766E),
-                      ),
-                    ),
-                  ),
-                  Text(
-                    report.timeAgo,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                report.title,
-                style: const TextStyle(
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  const Icon(Icons.location_on_rounded, size: 15, color: Color(0xFF0F766E)),
-                  const SizedBox(width: 4),
-                  Text(
-                    report.location,
-                    style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Deskripsi Pelaporan',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF334155),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                report.description,
-                style: const TextStyle(fontSize: 13.5, color: Color(0xFF64748B), height: 1.4),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Pelapor: ${report.reporterName}',
-                style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Batal', style: TextStyle(color: Color(0xFF475569))),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0F766E),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        elevation: 0,
-                      ),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Tiket ${report.code} berhasil diperbarui'),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      },
-                      child: const Text('Update Progres', style: TextStyle(fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  Future<void> _showDetailSheet(FacilityReport report) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReportDetailScreen(api: widget.api, id: report.id, admin: _admin)));
+    await _loadData();
   }
 
   Widget _buildPremiumBottomNav() {
@@ -1425,7 +1202,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               _buildNavItem(0, Icons.grid_view_rounded, 'Dashboard'),
               _buildNavItem(1, Icons.assignment_outlined, 'Laporan'),
-              _buildNavItem(2, Icons.insights_rounded, 'Analitik'),
+              if (_admin) _buildNavItem(2, Icons.insights_rounded, 'Analitik'),
               _buildNavItem(3, Icons.manage_accounts_outlined, 'Pengaturan'),
             ],
           ),
@@ -1437,7 +1214,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Widget _buildNavItem(int index, IconData icon, String label) {
     final isSelected = _currentNavIndex == index;
     return InkWell(
-      onTap: () => setState(() => _currentNavIndex = index),
+      onTap: () async {
+        if (index == 0) { await _loadData(); return; }
+        final Widget page = index == 1 ? ReportListScreen(api: widget.api, admin: _admin)
+          : index == 2 ? StatisticsScreen(api: widget.api)
+          : ProfileScreen(api: widget.api, onLogout: widget.onLogout);
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+        if (mounted && widget.api.hasSession) await _loadData();
+      },
       borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),

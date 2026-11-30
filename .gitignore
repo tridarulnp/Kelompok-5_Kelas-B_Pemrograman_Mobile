@@ -1,0 +1,25 @@
+# Local dependencies, runtime data, and secrets
+node_modules/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+/build/
+/qa-local-credentials.json
+
+# Local QA tooling and packaging (not application source)
+/browser-qa.py
+/runtime-qa-server.mjs
+/*-qa.bat
+/build_full_zip.py
+/package_integrated.py
+/integrate_ui.py
+/probe-toolchain.ps1
+/backend/verify-release.py
+/docs/*.log
+/docs/discovery.md
+/docs/integration-plan.md
+/docs/superpowers/

@@ -1,0 +1,3 @@
+Initial RED: node --test --test-concurrency=1 exited 1: ERR_MODULE_NOT_FOUND src/app.js.
+GREEN: see tests.txt (real SQLite + HTTP).
+Regression RED: explicit null status returned 200 instead of 422; fixed presence handling, regression now passes.
