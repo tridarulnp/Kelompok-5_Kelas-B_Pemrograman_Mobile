@@ -5,7 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'data/api_client.dart';
 import 'data/api_report_repository.dart';
 import 'data/secure_session_store.dart';
-import 'main.dart' show AdminDashboardScreen;
+import 'main.dart' show AdminDashboardScreen, SplashScreen;
 
 String friendlyError(Object error) {
   if (error is ApiException) {
@@ -62,12 +62,14 @@ class _SessionGateState extends State<SessionGate> {
     setState(() => user = null);
   }
   @override void dispose() { api.close(); super.dispose(); }
-  @override Widget build(BuildContext context) => Navigator(key: nav, pages: [MaterialPage(child: Builder(builder: (_) {
+  @override Widget build(BuildContext context) => SessionScope(api:api,user:user,logout:logout,authenticated:(u) {
+    nav.currentState?.popUntil((r) => r.isFirst);
+    setState(() => user = u);
+  },child:Navigator(key: nav, pages: [MaterialPage(child: Builder(builder: (_) {
     if (loading) return const Scaffold(body: Center(child:CircularProgressIndicator()));
     if (error != null) return Scaffold(body:ErrorPanel(message:error!, retry:restore));
-    if (user == null) return AuthScreen(api:api, onAuthenticated:(u) => setState(() => user = u));
-    return AdminDashboardScreen(key: ValueKey(user!['id']), api:api, user:user!, onLogout:logout);
-  }))], onDidRemovePage: (_) {});
+    return user == null ? const SplashScreen() : AdminDashboardScreen(key:ValueKey(user!['id']),isStudent:user!['role']=='student');
+  }))], onDidRemovePage: (_) {}));
 }
 
 class AuthScreen extends StatefulWidget {
@@ -255,12 +257,19 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     setState(() {busy=true;error=null;});
     try {
       final r=await widget.api.createReport(category:fields['category']!.text.trim(),facilityName:fields['facilityName']!.text.trim(),location:fields['location']!.text.trim(),description:fields['description']!.text.trim(),photos:photos);
-      if(mounted) {await Navigator.of(context).pushReplacement(MaterialPageRoute(builder:(_) => ReportDetailScreen(api:widget.api,id:r['id'] as String,admin:false)));}
+      if(mounted && r['id'] != null) Navigator.pop(context);
     } catch(e) {if(mounted) setState(() => error=friendlyError(e));}
     finally {if(mounted) setState(() => busy=false);}
   }
-  @override Widget build(BuildContext context) => Scaffold(appBar:AppBar(title:const Text('Buat Laporan')),body:Form(key:form,child:ListView(padding:const EdgeInsets.all(20),children:[
-    input(fields['category']!,'Kategori fasilitas',min:2,max:100),input(fields['facilityName']!,'Nama fasilitas',min:2),input(fields['location']!,'Lokasi',min:2),input(fields['description']!,'Deskripsi kerusakan',min:5,max:5000,lines:5),
+  @override Widget build(BuildContext context) => Container(
+    decoration:const BoxDecoration(color:Colors.white,borderRadius:BorderRadius.vertical(top:Radius.circular(24))),
+    padding:EdgeInsets.only(bottom:MediaQuery.of(context).viewInsets.bottom),
+    child:Form(key:form,child:ListView(padding:const EdgeInsets.all(20),children:[
+    Center(child:Container(width:40,height:4,decoration:BoxDecoration(color:const Color(0xFFCBD5E1),borderRadius:BorderRadius.circular(2)))),
+    const SizedBox(height:16),
+    const Text('Buat Laporan Kerusakan Baru',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:Color(0xFF0F172A))),
+    const SizedBox(height:6),const Text('Sampaikan kendala fasilitas kampus dengan jelas.',style:TextStyle(fontSize:12,color:Color(0xFF64748B))),const SizedBox(height:16),
+    input(fields['category']!,'Kategori fasilitas',min:2,max:100),input(fields['facilityName']!,'Judul Kerusakan',min:2),input(fields['location']!,'Lokasi Fasilitas',min:2),input(fields['description']!,'Deskripsi Tambahan',min:5,max:5000,lines:2),
     const SizedBox(height:16),Text('${photos.length}/3 foto • JPEG / PNG / WebP • maksimal 5 MiB/foto'),
     Wrap(spacing:8,children:[for(final p in photos) SizedBox(width:100,child:Column(children:[Image.memory(p.bytes,height:80,width:100,fit:BoxFit.cover),IconButton(tooltip:'Hapus foto',onPressed:busy?null:() => setState(() => photos.remove(p)),icon:const Icon(Icons.delete_outline))]))]),
     OutlinedButton.icon(onPressed:busy||picking?null:pick,icon:const Icon(Icons.add_photo_alternate_outlined),label:Text(picking?'Membuka galeri…':'Pilih foto')),
@@ -356,4 +365,14 @@ class DonutPainter extends CustomPainter {
     for(var i=0;i<values.length;i++){final sweep=values[i]/total*math.pi*2;canvas.drawArc(rect,start,sweep,false,paint..color=statusColors[i]);start+=sweep;}
   }
   @override bool shouldRepaint(covariant DonutPainter oldDelegate)=>true;
+}
+
+class SessionScope extends InheritedWidget {
+  final ApiClient api;
+  final Map<String,dynamic>? user;
+  final Future<void> Function() logout;
+  final ValueChanged<Map<String,dynamic>> authenticated;
+  const SessionScope({super.key,required this.api,required this.user,required this.logout,required this.authenticated,required super.child});
+  static SessionScope of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SessionScope>()!;
+  @override bool updateShouldNotify(SessionScope oldWidget) => user != oldWidget.user;
 }

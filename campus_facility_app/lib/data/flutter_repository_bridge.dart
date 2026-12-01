@@ -15,13 +15,22 @@ class RestReportRepository implements ui.ReportRepository {
   }
 
   @override
-  Future<List<ui.FacilityReport>> fetchRecentReports() async =>
-      (await repository.fetchRecentReports()).map((r) => ui.FacilityReport(
+  Future<List<ui.FacilityReport>> fetchRecentReports() async {
+    final all = <ApiReport>[];
+    var page=1;
+    while(true) {
+      final result=await repository.list(page:page,pageSize:100);
+      all.addAll(result.reports);
+      if(page>=result.totalPages) break;
+      page++;
+    }
+    return all.map((r) => ui.FacilityReport(
         id:r.id,code:r.code,title:r.title,location:r.location,category:r.category,
         timeAgo:r.timeAgo,status:ui.ReportStatus.values.byName(r.status.name),
         imageUrl:r.imageUrl.isEmpty?'':repository.api.photoUrl(r.imageUrl),
         reporterName:r.reporterName,description:r.description,
       )).toList();
+  }
 
   @override
   Future<void> updateStatus(String reportId,ui.ReportStatus newStatus) async {

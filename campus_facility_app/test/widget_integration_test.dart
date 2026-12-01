@@ -20,11 +20,10 @@ void main(){
    expect(jsonDecode(r.body)['name'],'Mahasiswa Uji');
    return http.Response(jsonEncode({'error':{'code':'EMAIL_EXISTS','message':'Email sudah digunakan'}}),409);
   }));
-  await tester.pumpWidget(MaterialApp(home:AuthScreen(api:api,onAuthenticated:(_)=>fail('must not authenticate'))));
-  await tester.tap(find.text('Daftar akun mahasiswa')); await tester.pumpAndSettle();
+  await tester.pumpWidget(MaterialApp(home:SessionScope(api:api,user:null,logout:() async{},authenticated:(_)=>fail('must not authenticate'),child:const StudentRegisterScreen())));
   final fields=find.byType(TextFormField);
   for(final entry in ['Mahasiswa Uji','D123456','Informatika','uji@example.test','password1234'].asMap().entries){await tester.enterText(fields.at(entry.key),entry.value);}
-  await tester.ensureVisible(find.text('Daftar'));await tester.tap(find.text('Daftar'));await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Daftar Sekarang'));await tester.tap(find.text('Daftar Sekarang'));await tester.pumpAndSettle();
   expect(calls,['/api/v1/auth/register']);expect(find.textContaining('Email sudah digunakan'),findsOneWidget);
  });
  testWidgets('authenticated dashboard loads API totals and navigation opens actual profile',(tester) async {
@@ -32,11 +31,13 @@ void main(){
   final user={'id':'student-1','name':'Mahasiswa Uji','role':'student','email':'uji@example.test','nim':'D123456','studyProgram':'Informatika'};
   final api=ApiClient(baseUrl:Uri.parse('http://localhost/api/v1/'),sessions:Store(),client:MockClient((r) async {
    calls.add(r.url.path);
+   if(r.url.path.endsWith('/reports')) return http.Response(jsonEncode({'data':[],'meta':{'page':1,'pageSize':100,'total':0,'totalPages':0}}),200);
    return http.Response(jsonEncode({'data':r.url.path.endsWith('/me')?user:{'stats':{'total':7,'pending':2,'inProgress':1,'completed':3,'rejected':1,'resolutionRate':42.8},'recentReports':[]}}),200);
   }));
-  await tester.pumpWidget(MaterialApp(home:AdminDashboardScreen(api:api,user:user,onLogout:() async{})));
+  await tester.pumpWidget(MaterialApp(home:SessionScope(api:api,user:user,logout:() async{},authenticated:(_){},child:const AdminDashboardScreen(isStudent:true))));
   await tester.pumpAndSettle();expect(find.text('7'),findsWidgets);
   await tester.tap(find.text('Pengaturan'));await tester.pumpAndSettle();
+  await tester.tap(find.text('Profil Akun'));await tester.pumpAndSettle();
   expect(calls,contains('/api/v1/me'));expect(find.text('Simpan Profil'),findsOneWidget);
  });
 }
