@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'data/api_client.dart';
@@ -35,7 +36,7 @@ class _SessionGateState extends State<SessionGate> {
   final nav = GlobalKey<NavigatorState>();
   @override void initState() {
     super.initState();
-    api = ApiClient(baseUrl: Uri.parse(const String.fromEnvironment('API_BASE_URL', defaultValue:'http://10.0.2.2:3000/api/v1/')), sessions: const SecureSessionStore(), onUnauthorized: () {
+    api = ApiClient(baseUrl: Uri.parse(const String.fromEnvironment('API_BASE_URL', defaultValue: kIsWeb ? 'http://localhost:3000/api/v1/' : 'http://10.0.2.2:3000/api/v1/')), sessions: const SecureSessionStore(), onUnauthorized: () {
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;

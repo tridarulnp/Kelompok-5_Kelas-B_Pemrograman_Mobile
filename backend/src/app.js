@@ -75,6 +75,11 @@ const userView = (u) => ({
 export function createApp({
   dbPath = process.env.DB_PATH || "./data/campus.sqlite",
   uploadDir = process.env.UPLOAD_DIR || "./data/photos",
+  corsAllowLocalhost = process.env.CORS_ALLOW_LOCALHOST === "true",
+  corsOrigins = (process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
 } = {}) {
   const db = openDatabase(dbPath);
   const photoDir = resolve(uploadDir);
@@ -87,6 +92,28 @@ export function createApp({
       "Cache-Control": "no-store",
       "X-Frame-Options": "DENY",
     });
+    next();
+  });
+  // CORS bersifat opt-in (default mati). Dipakai hanya agar Flutter web
+  // (flutter run -d chrome, port acak) bisa memanggil API saat development.
+  const isLocalOrigin = (o) =>
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(o);
+  app.use((req, res, next) => {
+    const origin = req.get("Origin");
+    if (
+      origin &&
+      (corsOrigins.includes(origin) ||
+        (corsAllowLocalhost && isLocalOrigin(origin)))
+    ) {
+      res.set({
+        "Access-Control-Allow-Origin": origin,
+        Vary: "Origin",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+        "Access-Control-Max-Age": "600",
+      });
+      if (req.method === "OPTIONS") return res.status(204).end();
+    }
     next();
   });
   function limiter(max, windowMs) {
